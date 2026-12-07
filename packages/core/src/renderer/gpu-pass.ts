@@ -1,4 +1,5 @@
 const OPAQUE_BLACK = { r: 0, g: 0, b: 0, a: 1 } as const
+export const TRANSPARENT_BLACK = { r: 0, g: 0, b: 0, a: 0 } as const
 
 /** Inputs required to draw a full-screen triangle into a render target. */
 type FullscreenPassOptions = {
@@ -74,11 +75,11 @@ export class PingPongComposer {
   private nextTexture: GPUTexture
 
   /** Starts a composition sequence with sceneA cleared as the current texture. */
-  constructor(private readonly device: GPUDevice, targets: SceneTargets) {
+  constructor(private readonly device: GPUDevice, targets: SceneTargets, clearValue?: GPUColorDict) {
     this.encoder = device.createCommandEncoder()
     this.currentTexture = targets.sceneA
     this.nextTexture = targets.sceneB
-    clearRenderTarget(this.encoder, this.currentTexture)
+    clearRenderTarget(this.encoder, this.currentTexture, clearValue)
   }
 
   /** Texture containing the latest submitted composition result. */

@@ -17,6 +17,7 @@ import {
   createPipelineBindGroup,
   drawFullscreenPass,
   PingPongComposer,
+  TRANSPARENT_BLACK,
 } from './gpu-pass'
 import {
   GpuStructArrayBuffer,
@@ -98,6 +99,8 @@ export type WebGpuGlassCoreRenderOptions = {
   dpr: number
   outputTexture: GPUTexture
   backdropTexture?: GPUTexture | null
+  /** Start from transparent black and write premultiplied colors. */
+  transparentBackground?: boolean
   contentSource?: WebGpuGlassContentSource | null
 }
 
@@ -421,7 +424,7 @@ export class WebGpuGlassCore {
     this.syncTargets()
     const layers = options.layers ?? (options.scene ? getSortedSceneLayers(options.scene) : [])
     try {
-      this.drawFrame(layers, options.outputTexture, options.backdropTexture ?? null)
+      this.drawFrame(layers, options.outputTexture, options.backdropTexture ?? null, options.transparentBackground ?? false)
     } finally {
       this.contentSource = null
     }
@@ -504,7 +507,7 @@ export class WebGpuGlassCore {
   }
 
   /** Writes per-container global shader parameters. */
-  private writeGlobals(container: Container, shapeCount: number) {
+  private writeGlobals(container: Container, shapeCount: number, transparentBackground: boolean) {
     const dpr = this.currentDpr
     const normalGating = resolveNormalGating(container.normalGating)
     const hasBlendCandidates = shapeCount > 1
@@ -516,6 +519,7 @@ export class WebGpuGlassCore {
       },
       container: {
         opacity: container.opacity,
+        transparentBackground: transparentBackground ? 1 : 0,
       },
       shape: {
         smoothing: container.spacing * dpr,
@@ -892,7 +896,7 @@ export class WebGpuGlassCore {
   }
 
   /** Writes uniforms for compositing one scene-attached HTML texture. */
-  private writeHtmlCompositeParams(entry: SceneHtmlEntry) {
+  private writeHtmlCompositeParams(entry: SceneHtmlEntry, transparentBackground: boolean) {
     if (!entry.inverseTransform) {
       return
     }
@@ -919,6 +923,7 @@ export class WebGpuGlassCore {
       },
       opacity: {
         value: entry.html.opacity,
+        transparentBackground: transparentBackground ? 1 : 0,
       },
     })
   }
@@ -929,6 +934,7 @@ export class WebGpuGlassCore {
     sharpSource: GPUTexture,
     target: GPUTexture,
     entry: SceneHtmlEntry,
+    transparentBackground: boolean,
   ) {
     if (
       (!entry.filteredTexture && !entry.texture) ||
@@ -937,7 +943,7 @@ export class WebGpuGlassCore {
       return
     }
 
-    this.writeHtmlCompositeParams(entry)
+    this.writeHtmlCompositeParams(entry, transparentBackground)
 
     const bindGroup = createPipelineBindGroup(this.device, this.htmlCompositePipeline, [
       { binding: 0, resource: this.sampler },
@@ -970,13 +976,16 @@ export class WebGpuGlassCore {
     layers: TraversedSceneLayer[],
     outputTexture: GPUTexture,
     backdropTexture: GPUTexture | null,
+    transparentBackground: boolean,
   ) {
     if (this.destroyed || !this.targets) {
       return
     }
 
     const seenContainers = new Set<Container>()
-    const composer = new PingPongComposer(this.device, this.targets)
+    const composer = new PingPongComposer(
+      this.device, this.targets, transparentBackground ? TRANSPARENT_BLACK : undefined,
+    )
     if (backdropTexture) {
       this.blitTexture(composer.encoder, backdropTexture, composer.current)
     }
@@ -992,7 +1001,7 @@ export class WebGpuGlassCore {
           continue
         }
 
-        this.compositeHtmlLayer(composer.encoder, composer.current, composer.next, htmlEntry)
+        this.compositeHtmlLayer(composer.encoder, composer.current, composer.next, htmlEntry, transparentBackground)
         composer.submitAndSwap()
         continue
       }
@@ -1001,7 +1010,7 @@ export class WebGpuGlassCore {
         continue
       }
       const packedShapes = this.packShapes(entry.child, entry.transform)
-      this.writeGlobals(entry.child, packedShapes.shapeCount)
+      this.writeGlobals(entry.child, packedShapes.shapeCount, transparentBackground)
       const blurRadiusPx = entry.child.blur * this.currentDpr
       let blurredBackdrop = renderAdaptiveBlur({
         device: this.device,

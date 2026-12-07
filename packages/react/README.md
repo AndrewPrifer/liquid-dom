@@ -55,9 +55,12 @@ export function App() {
 | `className`, `style` | Applied to the host element. |
 | `canvasClassName`, `canvasStyle` | Applied to the generated canvas. |
 | `maxDpr` | Caps renderer DPR. Defaults to `2`. |
+| `transparentBackground` | Lets the page show through unpainted parts of the canvas. Defaults to `false`. |
 | `proposal` | Fixed layout proposal. If omitted, the host element is measured with `ResizeObserver`. |
 | `frameloop` | `'always'` or `'demand'`. Defaults to `'always'`. |
 | `onError` | Frame-loop error handler. |
+
+Refraction samples the Liquid DOM scene. The browser composites the finished canvas over the page.
 
 `LiquidScene` is headless. It builds a liquid scene without creating a renderer or canvas. Use its ref from another renderer and call `update(proposal, delta)` before rendering.
 

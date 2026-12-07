@@ -129,6 +129,8 @@ export type LiquidCanvasProps = ChildrenProp & RefProp<LiquidCanvasRef> & {
   canvasClassName?: string
   canvasStyle?: CSSProperties
   maxDpr?: number
+  /** Compose the canvas over its surroundings instead of filling it with black. Defaults to `false`. */
+  transparentBackground?: boolean
   proposal?: ProposedSize
   frameloop?: FrameLoopMode
   onError?: (error: unknown) => void

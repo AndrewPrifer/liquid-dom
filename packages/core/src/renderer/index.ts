@@ -1,7 +1,7 @@
 import { Container, Scene } from '../scene'
 import { DomContentSync } from './dom-content-sync'
 import { GPU_TEXTURE_USAGE } from './gpu-constants'
-import { clearRenderTarget } from './gpu-pass'
+import { clearRenderTarget, TRANSPARENT_BLACK } from './gpu-pass'
 import { copyTextureRegion, createRenderTarget } from './gpu-targets'
 import {
   getHtmlHostOrder,
@@ -36,6 +36,8 @@ type RendererInit = {
   scene?: Scene
   /** Maximum device pixel ratio used for internal render targets. Defaults to `2`. */
   maxDpr?: number
+  /** Compose the canvas over its surroundings instead of filling it with black. Defaults to `false`. */
+  transparentBackground?: boolean
 }
 
 /**
@@ -52,6 +54,8 @@ export class Renderer {
   readonly canvas: HTMLCanvasElement
   /** Maximum device pixel ratio used for internal render targets. */
   maxDpr: number
+  /** Whether the canvas background is transparent. Changes apply on the next render. */
+  transparentBackground: boolean
 
   private readonly targetCanvas: HTMLCanvasElement
   private readonly domContent: DomContentSync
@@ -70,7 +74,7 @@ export class Renderer {
   private context: GPUCanvasContext | null = null
   private presentationFormat: GPUTextureFormat | null = null
   private core: WebGpuGlassCore | null = null
-  private canvasConfigured = false
+  private canvasAlphaMode: GPUCanvasAlphaMode | null = null
   private lastFrameTexture: GPUTexture | null = null
 
   /** Handles canvas paint events by copying managed DOM content into GPU textures. */
@@ -93,6 +97,7 @@ export class Renderer {
   constructor(options: RendererInit = {}) {
     this.scene = options.scene ?? new Scene()
     this.maxDpr = options.maxDpr ?? 2
+    this.transparentBackground = options.transparentBackground ?? false
     this.targetCanvas = document.createElement('canvas')
     this.targetCanvas.setAttribute('layoutsubtree', 'true')
     this.targetCanvas.style.display = 'block'
@@ -144,6 +149,10 @@ export class Renderer {
       throw this.initError
     }
 
+    const alphaMode = this.getCanvasAlphaMode()
+    if (this.initialized && this.canvasAlphaMode !== alphaMode) {
+      this.syncCanvasSize()
+    }
     const layers = this.syncSceneNow()
     if (!this.initialized) {
       return
@@ -210,7 +219,11 @@ export class Renderer {
     this.queueSceneContentSync()
   }
 
-  /** Synchronizes canvas/backing texture dimensions with CSS size and DPR. */
+  private getCanvasAlphaMode(): GPUCanvasAlphaMode {
+    return this.transparentBackground ? 'premultiplied' : 'opaque'
+  }
+
+  /** Synchronizes the backing texture with CSS size, DPR and canvas alpha mode. */
   private syncCanvasSize() {
     if (!this.device || !this.context || !this.presentationFormat) {
       return
@@ -220,11 +233,13 @@ export class Renderer {
     const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr)
     const nextWidth = Math.max(1, Math.round(bounds.width * dpr))
     const nextHeight = Math.max(1, Math.round(bounds.height * dpr))
+    const alphaMode = this.getCanvasAlphaMode()
+    const alphaModeChanged = this.canvasAlphaMode !== alphaMode
 
     this.currentDpr = dpr
 
     if (
-      !this.canvasConfigured ||
+      alphaModeChanged ||
       this.targetCanvas.width !== nextWidth ||
       this.targetCanvas.height !== nextHeight
     ) {
@@ -237,11 +252,13 @@ export class Renderer {
         device: this.device,
         format: this.presentationFormat,
         usage: GPU_TEXTURE_USAGE.RENDER_ATTACHMENT | GPU_TEXTURE_USAGE.COPY_SRC | GPU_TEXTURE_USAGE.COPY_DST,
-        alphaMode: 'opaque',
+        alphaMode,
       })
-      this.canvasConfigured = true
+      this.canvasAlphaMode = alphaMode
       this.lastFrameTexture = createRenderTarget(this.device, this.presentationFormat, nextWidth, nextHeight)
-      this.preservePreviousFrameAfterResize(previousLastFrame, previousWidth, previousHeight)
+      if (!alphaModeChanged) {
+        this.preservePreviousFrameAfterResize(previousLastFrame, previousWidth, previousHeight)
+      }
       previousLastFrame?.destroy()
     }
 
@@ -274,8 +291,9 @@ export class Renderer {
       height: copyHeight,
     }
 
-    clearRenderTarget(encoder, this.lastFrameTexture)
-    clearRenderTarget(encoder, currentTexture)
+    const clearValue = this.transparentBackground ? TRANSPARENT_BLACK : undefined
+    clearRenderTarget(encoder, this.lastFrameTexture, clearValue)
+    clearRenderTarget(encoder, currentTexture, clearValue)
     copyTextureRegion(encoder, previousFrame, this.lastFrameTexture, region)
     copyTextureRegion(encoder, previousFrame, currentTexture, region)
     this.device.queue.submit([encoder.finish()])
@@ -342,6 +360,7 @@ export class Renderer {
       height: this.targetCanvas.height,
       dpr: this.currentDpr,
       outputTexture: this.lastFrameTexture,
+      transparentBackground: this.transparentBackground,
       contentSource: this.domContent,
     })
 

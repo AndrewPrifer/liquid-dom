@@ -142,6 +142,7 @@ export function LiquidCanvas({
   canvasClassName,
   canvasStyle,
   maxDpr = 2,
+  transparentBackground = false,
   proposal,
   frameloop = 'always',
   onError,
@@ -296,7 +297,7 @@ export function LiquidCanvas({
       return
     }
 
-    const renderer = new Renderer({ scene: layoutScene.scene, maxDpr })
+    const renderer = new Renderer({ scene: layoutScene.scene, maxDpr, transparentBackground })
     rendererRef.current = renderer
     renderer.canvas.className = canvasClassName ?? ''
     applyStyle(renderer.canvas, canvasStyleRef.current)
@@ -322,10 +323,11 @@ export function LiquidCanvas({
     }
 
     renderer.maxDpr = maxDpr
+    renderer.transparentBackground = transparentBackground
     renderer.canvas.className = canvasClassName ?? ''
     applyStyle(renderer.canvas, canvasStyle)
     invalidateFrame()
-  }, [maxDpr, canvasClassName, canvasStyle, invalidateFrame])
+  }, [maxDpr, transparentBackground, canvasClassName, canvasStyle, invalidateFrame])
 
   useLayoutEffect(() => {
     if (proposal) {

@@ -68,6 +68,8 @@ function frame() {
 frame()
 ```
 
+Set `transparentBackground: true` when constructing a `Renderer` to let the page show through unpainted parts of the canvas. The default canvas background is black. Refraction samples the renderer's scene content, while the browser composites the finished canvas over the page.
+
 ## API Overview
 
 ### Scene Graph
@@ -301,6 +303,8 @@ import {
 `WebGpuGlassCore` renders a `Scene` into a supplied output `GPUTexture` using an already-created `GPUDevice` and format. It is intended for renderer adapters that already own a WebGPU context.
 
 `WebGpuGlassCore` accepts `{ device, format }`, then exposes `render(options)`, `setBackdropMetricsTracking(container, enabled)`, `getBackdropMetrics(container)`, and `destroy()`. `render(options)` accepts `scene` or pre-flattened `layers`, `width`, `height`, `dpr`, `outputTexture`, optional `backdropTexture`, and optional `contentSource`.
+
+With `transparentBackground: true`, `render(options)` starts from transparent black and writes premultiplied RGBA. Supply a premultiplied `backdropTexture` if the adapter provides one in this mode.
 
 `WebGpuDomContentSource` copies DOM-backed `Html` content into textures for the core renderer. It accepts `targetCanvas`, `getCurrentDpr`, and optional `scene`, then exposes `setDevice(device, format)`, `sync(scene?)`, `getSceneHtmlEntry(html)`, `getGlassContentRange(glass)`, `atlasTexture`, `contentEntriesBindingResource`, and `destroy()`.
 

@@ -586,8 +586,9 @@ fn fragmentMain(in: VertexOutput) -> @location(0) vec4f {
   let containerOpacity = clamp(globals.container.x, 0.0, 1.0);
   let shadowOpacity = clamp(shadowMask * globals.shadowColor.a * containerOpacity, 0.0, 1.0);
   let color = mix(sceneColor.rgb, globals.shadowColor.rgb, shadowOpacity);
+  let alpha = select(sceneColor.a, mix(sceneColor.a, 1.0, shadowOpacity), globals.container.y > 0.5);
 
-  return vec4f(color, sceneColor.a);
+  return vec4f(color, alpha);
 }
 `
 
@@ -609,12 +610,12 @@ ${ContentDataLayout.wgsl('ContentData')}
 @group(0) @binding(7) var<storage, read> contentEntries: array<ContentData>;
 @group(0) @binding(8) var displacementFieldTexture: texture_2d<f32>;
 
-fn sampleBackgroundSharp(uv: vec2f) -> vec3f {
-  return textureSampleLevel(backgroundTextureSharp, backgroundSampler, uv, 0.0).rgb;
+fn sampleBackgroundSharp(uv: vec2f) -> vec4f {
+  return textureSampleLevel(backgroundTextureSharp, backgroundSampler, uv, 0.0);
 }
 
-fn sampleBackgroundBlurred(uv: vec2f) -> vec3f {
-  return textureSampleLevel(backgroundTextureBlurred, backgroundSampler, uv, 0.0).rgb;
+fn sampleBackgroundBlurred(uv: vec2f) -> vec4f {
+  return textureSampleLevel(backgroundTextureBlurred, backgroundSampler, uv, 0.0);
 }
 
 fn sampleSurfaceSlope(uv: vec2f) -> vec2f {
@@ -669,6 +670,7 @@ fn fragmentMain(in: VertexOutput) -> @location(0) vec4f {
   let fragCoord = in.uv * globals.canvas.xy;
   let background = sampleBackgroundSharp(in.uv);
   let containerOpacity = clamp(globals.container.x, 0.0, 1.0);
+  let transparentBackground = globals.container.y > 0.5;
 
   let sdfSample = sceneSdfSample(fragCoord, shapeCount, globals.shape.x);
   let distance = sdfSample.distance;
@@ -741,8 +743,8 @@ fn fragmentMain(in: VertexOutput) -> @location(0) vec4f {
     // Signed pixel displacement is centered at 0.5 for display in the color target:
     // red/green hold x/y displacement, blue stays zero.
     let debugDisplacement = displacementPxGreen * DEBUG_DISPLACEMENT_ENCODE_SCALE + vec2f(0.5);
-    let debugColor = mix(background, vec3f(debugDisplacement, 0.0), fillMask);
-    return vec4f(mix(background, debugColor, containerOpacity), 1.0);
+    let debugColor = mix(background, vec4f(debugDisplacement, 0.0, 1.0), fillMask * containerOpacity);
+    return vec4f(debugColor.rgb, select(1.0, debugColor.a, transparentBackground));
   }
   let contentBaseIor = max(globals.content.x, 1.0001);
   let contentRefractedRayRed = refract(
@@ -783,16 +785,20 @@ fn fragmentMain(in: VertexOutput) -> @location(0) vec4f {
   let refractedUvRed = in.uv + displacementPxRed / globals.canvas.xy;
   let refractedUvGreen = in.uv + displacementPxGreen / globals.canvas.xy;
   let refractedUvBlue = in.uv + displacementPxBlue / globals.canvas.xy;
-  let refractedColor = vec3f(
-    sampleBackgroundBlurred(refractedUvRed).r,
-    sampleBackgroundBlurred(refractedUvGreen).g,
-    sampleBackgroundBlurred(refractedUvBlue).b,
+  let refractedRed = sampleBackgroundBlurred(refractedUvRed);
+  let refractedGreen = sampleBackgroundBlurred(refractedUvGreen);
+  let refractedBlue = sampleBackgroundBlurred(refractedUvBlue);
+  let refractedColor = vec4f(
+    refractedRed.r,
+    refractedGreen.g,
+    refractedBlue.b,
+    max(refractedRed.a, max(refractedGreen.a, refractedBlue.a)),
   );
   let reflectedUv = in.uv + rimNormal * globals.specularSecondary.z / globals.canvas.xy;
   let reflectedColor = sampleBackgroundBlurred(reflectedUv);
-  let glass = mix(refractedColor, globals.tint.rgb, globals.tint.a);
-  let refractedLuma = dot(refractedColor, vec3f(0.2126, 0.7152, 0.0722));
-  let reflectedLuma = dot(reflectedColor, vec3f(0.2126, 0.7152, 0.0722));
+  let glass = mix(refractedColor, vec4f(globals.tint.rgb, 1.0), globals.tint.a);
+  let refractedLuma = dot(refractedColor.rgb, vec3f(0.2126, 0.7152, 0.0722));
+  let reflectedLuma = dot(reflectedColor.rgb, vec3f(0.2126, 0.7152, 0.0722));
 
   // Reflection only shows when the reflected sample is bright enough and the refracted sample
   // underneath is dark enough to accept it.
@@ -824,7 +830,7 @@ fn fragmentMain(in: VertexOutput) -> @location(0) vec4f {
         glassLocalBlue,
         contentMask,
       );
-      glassInterior = mix(glassInterior, contentLayer.rgb, contentLayer.a);
+      glassInterior = mix(glassInterior, vec4f(contentLayer.rgb, 1.0), contentLayer.a);
     }
   }
 
@@ -852,16 +858,20 @@ fn fragmentMain(in: VertexOutput) -> @location(0) vec4f {
   );
   let whiteSpecularOpacity = combinedRimSpecularOpacity * globals.specular.w;
   let coloredEdgeOpacity = combinedRimSpecularOpacity;
-  let whiteSpecular = vec3f(1.0) * whiteSpecularOpacity;
-
   var color = background;
   if (fillMask > 0.0) {
     color = mix(color, glassInterior, fillMask);
     color = mix(color, edgeSpecularColor, coloredEdgeOpacity);
-    color = color + whiteSpecular;
+    color = color + vec4f(whiteSpecularOpacity);
   }
 
-  return vec4f(mix(background, color, containerOpacity), 1.0);
+  let result = mix(background, color, containerOpacity);
+  if (transparentBackground) {
+    // Canvas compositing expects premultiplied RGB, including additive highlights.
+    let alpha = clamp(result.a, 0.0, 1.0);
+    return vec4f(min(result.rgb, vec3f(alpha)), alpha);
+  }
+  return vec4f(result.rgb, 1.0);
 }
 `
 
@@ -946,6 +956,7 @@ fn fragmentMain(in: VertexOutput) -> @location(0) vec4f {
 
   let htmlColor = textureSampleLevel(htmlTexture, compositeSampler, localPos * params.canvas.zw, 0.0);
   let htmlAlpha = htmlColor.a * clamp(params.opacity.x, 0.0, 1.0);
-  return vec4f(mix(sceneColor.rgb, htmlColor.rgb, htmlAlpha), 1.0);
+  let alpha = select(1.0, mix(sceneColor.a, 1.0, htmlAlpha), params.opacity.y > 0.5);
+  return vec4f(mix(sceneColor.rgb, htmlColor.rgb, htmlAlpha), alpha);
 }
 `
