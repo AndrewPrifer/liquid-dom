@@ -8,7 +8,7 @@ export const BlurParamsLayout = structLayout({
 /** Uniform layout for canvas, material, lighting, and shape-count globals. */
 export const GlobalsLayout = structLayout({
   canvas: vec4('width', 'height'),
-  container: vec4('opacity'),
+  container: vec4('opacity', 'transparentBackground'),
   shape: vec4('smoothing', 'bezelWidth', 'shapeCount', 'surfaceProfile'),
   sdf: vec4('normalGatingEnabled'),
   sdfParams0: vec4(
@@ -58,5 +58,5 @@ export const HtmlCompositeParamsLayout = structLayout({
   canvas: vec4('width', 'height', 'uScale', 'vScale'),
   inverse0: vec4('a', 'c', 'e', 'copiedWidth'),
   inverse1: vec4('b', 'd', 'f', 'copiedHeight'),
-  opacity: vec4('value'),
+  opacity: vec4('value', 'transparentBackground'),
 })
